@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Edit Debt & Cicilan</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 30px; }
+    input, button { padding: 5px; margin: 2px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    th { background-color: #f2f2f2; }
+    .form-group { margin-bottom: 10px; }
+    #cicilanMessage { margin-bottom: 10px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Edit Debt & Cicilan</h1>
+
+  <div class="form-group">
+    <label>Nama Aplikasi:</label>
+    <span id="namaAplikasi"></span>
+  </div>
+
+  <div class="form-group">
+    <input type="number" id="jumlahPinjaman" placeholder="Jumlah Pinjaman" />
+  </div>
+
+  <div class="form-group">
+    <input type="number" id="jumlahTenor" placeholder="Jumlah Tenor" />
+  </div>
+
+  <button id="btnUpdateDebt">Simpan Debt</button>
+  <a href="index.html"><button>Kembali</button></a>
+
+  <h2>Cicilan</h2>
+  <div id="cicilanMessage"></div>
+
+  <div class="form-group">
+    <input type="date" id="cicilanTanggal" />
+    <input type="number" id="cicilanJumlah" placeholder="Jumlah Cicilan" />
+    <button id="btnAddCicilan">Tambah Cicilan</button>
+  </div>
+
+  <table id="cicilanTable">
+    <tr><th>Tanggal</th><th>Jumlah</th><th>Aksi</th></tr>
+  </table>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get('id');
+      let debt = null;
+
+      if (!id) {
+        alert("ID debt tidak ditemukan");
+        window.location.href = "index.html";
+        return;
+      }
+
+      function formatDate(iso) {
+        const d = new Date(iso);
+        const day = String(d.getDate()).padStart(2, "0");
+        const month = String(d.getMonth() + 1).padStart(2, "0");
+        const year = d.getFullYear();
+        return `${day}/${month}/${year}`;
+      }
+
+      async function loadDebt() {
+        try {
+          const res = await fetch(`/api/debts/${id}`);
+          if (!res.ok) throw new Error("Debt tidak ditemukan");
+          debt = await res.json();
+
+          document.getElementById('namaAplikasi').textContent = debt.namaAplikasi || '';
+          document.getElementById('jumlahPinjaman').value = debt.jumlahPinjaman || '';
+          document.getElementById('jumlahTenor').value = debt.jumlahTenor || '';
+
+          loadCicilan();
+        } catch (err) {
+          console.error(err);
+          alert(err.message);
+          window.location.href = "index.html";
+        }
+      }
+
+      function loadCicilan() {
+        const table = document.getElementById('cicilanTable');
+        table.innerHTML = '<tr><th>Tanggal</th><th>Jumlah</th><th>Aksi</th></tr>';
+
+        if (!debt.cicilan || debt.cicilan.length === 0) return;
+
+        debt.cicilan.forEach((c, index) => {
+          const row = table.insertRow();
+          row.insertCell(0).textContent = formatDate(c.tanggal);
+          row.insertCell(1).textContent = c.jumlah.toLocaleString('id-ID');
+          const actionCell = row.insertCell(2);
+
+          const btn = document.createElement('button');
+          btn.textContent = 'Hapus';
+          btn.onclick = () => removeCicilan(index);
+          actionCell.appendChild(btn);
+        });
+      }
+
+      async function addCicilan() {
+        const messageEl = document.getElementById('cicilanMessage');
+        messageEl.textContent = '';
+        messageEl.style.color = 'black';
+
+        const tanggal = document.getElementById('cicilanTanggal').value;
+        const jumlahInput = document.getElementById('cicilanJumlah').value;
+        const jumlah = parseFloat(jumlahInput);
+
+        if (!tanggal) {
+          messageEl.textContent = "Tanggal cicilan harus diisi";
+          messageEl.style.color = 'red';
+          return;
+        }
+        if (!jumlahInput || isNaN(jumlah) || jumlah <= 0) {
+          messageEl.textContent = "Jumlah cicilan harus lebih dari 0";
+          messageEl.style.color = 'red';
+          return;
+        }
+
+        try {
+          const res = await fetch(`/api/debts/${id}/cicilan`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tanggal, jumlah })
+          });
+
+          if (!res.ok) throw new Error("Gagal menambahkan cicilan");
+
+          const newCicilan = await res.json();
+          if (!debt.cicilan) debt.cicilan = [];
+          debt.cicilan.push(newCicilan);
+
+          loadCicilan();
+          document.getElementById('cicilanTanggal').value = '';
+          document.getElementById('cicilanJumlah').value = '';
+
+          messageEl.textContent = "Cicilan berhasil ditambahkan!";
+          messageEl.style.color = 'green';
+        } catch (err) {
+          console.error(err);
+          messageEl.textContent = err.message;
+          messageEl.style.color = 'red';
+        }
+      }
+
+      async function removeCicilan(index) {
+        const cicilan = debt.cicilan[index];
+        if (!cicilan || !cicilan.id) return;
+
+        const messageEl = document.getElementById('cicilanMessage');
+        messageEl.textContent = '';
+
+        try {
+          const res = await fetch(`/api/debts/${id}/cicilan/${cicilan.id}`, { method: 'DELETE' });
+          if (!res.ok) throw new Error("Gagal menghapus cicilan");
+
+          debt.cicilan.splice(index, 1);
+          loadCicilan();
+
+          messageEl.textContent = "Cicilan berhasil dihapus!";
+          messageEl.style.color = 'green';
+        } catch (err) {
+          console.error(err);
+          messageEl.textContent = err.message;
+          messageEl.style.color = 'red';
+        }
+      }
+
+      async function updateDebt() {
+        const jumlahPinjaman = parseFloat(document.getElementById('jumlahPinjaman').value);
+        const jumlahTenor = parseInt(document.getElementById('jumlahTenor').value);
+
+        if (isNaN(jumlahPinjaman) || isNaN(jumlahTenor)) {
+          alert("Jumlah pinjaman dan tenor harus valid");
+          return;
+        }
+
+        try {
+          const res = await fetch(`/api/debts/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jumlahPinjaman, jumlahTenor })
+          });
+
+          if (!res.ok) throw new Error("Gagal update debt");
+
+          alert("Debt berhasil diperbarui");
+        } catch (err) {
+          console.error(err);
+          alert(err.message);
+        }
+      }
+
+      document.getElementById('btnAddCicilan').addEventListener('click', addCicilan);
+      document.getElementById('btnUpdateDebt').addEventListener('click', updateDebt);
+
+      loadDebt();
+    });
+  </script>
+</body>
+</html>
